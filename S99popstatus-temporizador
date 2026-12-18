@@ -1,0 +1,12 @@
+#!/bin/sh
+
+pid=/run/popstatus-temporizador.pid
+case "$1" in
+    start)
+        start-stop-daemon -S -o -b -m -p "$pid" -x /usr/bin/python3 -- /userdata/popstatus-reconexao/temporizador.py
+        ;;
+    stop)
+        start-stop-daemon -K -o -p "$pid" -x /usr/bin/python3
+        ;;
+    *) exit 1 ;;
+esac

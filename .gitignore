@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Backups e arquivos de trabalho
+*.bak
+*.orig
+*.swp
+*~
+anterior-*/
+staged/
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

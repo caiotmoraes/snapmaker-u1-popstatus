@@ -1,0 +1,13 @@
+# PopStatus services start after wlan0 acquires a usable IPv4 address.
+if [ "${interface:-}" = wlan0 ] && [ -n "${new_ip_address:-}" ]; then
+    case "${reason:-}" in
+        BOUND|REBOOT|RENEW|REBIND)
+            (
+                PATH=/sbin:/bin:/usr/sbin:/usr/bin
+                export PATH
+                flock -n 9 || exit 0
+                /bin/sh /userdata/popstatus-reconexao/iniciar-na-rede.sh "${reason}" 9>&-
+            ) 9>/run/popstatus-inicializacao.lock </dev/null >/dev/null 2>&1 &
+            ;;
+    esac
+fi

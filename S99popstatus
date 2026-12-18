@@ -1,0 +1,7 @@
+#!/bin/sh
+pid=/run/popstatus-reconexao.pid
+case "$1" in
+ start) start-stop-daemon -S -o -b -m -p "$pid" -x /bin/sh -- /userdata/popstatus-reconexao/monitorar.sh ;;
+ stop) start-stop-daemon -K -o -p "$pid" -x /bin/sh ;;
+ *) exit 1 ;;
+esac
