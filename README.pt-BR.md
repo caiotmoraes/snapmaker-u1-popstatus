@@ -4,7 +4,7 @@
 
 **Dois serviços independentes para o BIQU PopStatus, rodando dentro da Snapmaker U1:** um mantém o PopStatus conectado à impressora mesmo quando o IP da U1 muda, e o outro apaga os LEDs do PopStatus 30 minutos depois do fim da impressão.
 
-Os serviços rodam na Snapmaker U1 com o Extended Firmware [paxx12](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware). Eles não alteram o Klipper, o Moonraker nem a configuração da impressora.
+Os serviços rodam direto na Snapmaker U1 (tanto no **firmware stock v1.2.0+** com Root Access habilitado quanto no Extended Firmware [paxx12](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware)). Eles não alteram o Klipper, o Moonraker nem a configuração da impressora.
 
 Você pode instalar **os dois serviços juntos** ou **apenas um deles**.
 
@@ -72,7 +72,9 @@ Copiar arquivos a mais não causa problema: cada serviço só usa os seus.
 
 ## Pré-requisitos
 
-- **Snapmaker U1** com o **Extended Firmware paxx12** e **acesso SSH** como `root` habilitado.
+- **Snapmaker U1** com **acesso SSH** como `root` habilitado:
+  - **Firmware stock (v1.2.0+):** habilite nativamente na tela em `Settings` > `Maintenance` > `Root Access` > aceitar > `Open`.
+  - **Extended Firmware paxx12:** habilite pela tela acima e/ou em `http://<IP-da-U1>/firmware-config/` (seção SSH Access).
 - **BIQU PopStatus** ligado e na **mesma rede local** (mesmo Wi-Fi/LAN) da U1, já configurado para a impressora e respondendo por `PopStatus.local`.
 - Para o Serviço 1: PopStatus vinculado à impressora com o nome padrão `lava` e porta `7125` (veja [Personalização](#personalização)).
 - Um computador para copiar os arquivos por `scp`/`ssh`.
@@ -288,7 +290,7 @@ reboot
 
 ### Por que `/oem/.debug` é necessário
 
-No firmware paxx12 (base Buildroot), a raiz do sistema usa overlayfs: a imagem original é somente leitura e as alterações (como arquivos novos em `/etc/`) ficam na camada superior `/oem/overlay/upper`.
+No firmware da Snapmaker U1 (base Buildroot, tanto stock quanto paxx12), a raiz do sistema usa overlayfs: a imagem original é somente leitura e as alterações (como arquivos novos em `/etc/`) ficam na camada superior `/oem/overlay/upper`.
 
 No boot, o script `/etc/init.d/S01aoverlayfs` faz isto:
 

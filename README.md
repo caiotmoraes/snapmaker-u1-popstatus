@@ -4,7 +4,7 @@
 
 **Two independent services for the BIQU PopStatus, running inside the Snapmaker U1:** one keeps the PopStatus connected to the printer even when the U1's IP address changes, and the other turns off the PopStatus LEDs 30 minutes after a print finishes.
 
-The services run on the Snapmaker U1 with the [paxx12](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) Extended Firmware. They do not modify Klipper, Moonraker, or the printer configuration.
+The services run directly on the Snapmaker U1 (both **stock firmware v1.2.0+** with Root Access enabled and the [paxx12](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) Extended Firmware). They do not modify Klipper, Moonraker, or the printer configuration.
 
 You can install **both services together** or **just one of them**.
 
@@ -74,7 +74,9 @@ Copying extra files does no harm: each service only uses its own.
 
 ## Requirements
 
-- **Snapmaker U1** with the **paxx12 Extended Firmware** and **SSH access** as `root` enabled.
+- **Snapmaker U1** with **SSH access** as `root` enabled:
+  - **Stock firmware (v1.2.0+):** enable natively on the touchscreen via `Settings` > `Maintenance` > `Root Access` > accept > `Open`.
+  - **paxx12 Extended Firmware:** enable via the touchscreen above and/or `http://<printer-ip>/firmware-config/` (SSH Access).
 - **BIQU PopStatus** powered on and on the **same local network** (same Wi-Fi/LAN) as the U1, already set up for the printer and answering as `PopStatus.local`.
 - For Service 1: the PopStatus linked to the printer with the default name `lava` and port `7125` (see [Customization](#customization)).
 - A computer to copy the files with `scp`/`ssh`.
@@ -290,7 +292,7 @@ reboot
 
 ### Why `/oem/.debug` is required
 
-On the paxx12 firmware (Buildroot-based), the system root uses overlayfs: the original image is read-only, and changes (such as new files in `/etc/`) are stored in the upper layer `/oem/overlay/upper`.
+On the Snapmaker U1 firmware (Buildroot-based, both stock and paxx12), the system root uses overlayfs: the original image is read-only, and changes (such as new files in `/etc/`) are stored in the upper layer `/oem/overlay/upper`.
 
 At boot, the `/etc/init.d/S01aoverlayfs` script does this:
 
@@ -304,7 +306,7 @@ fi
 
 In other words, **if `/oem/.debug` does not exist, every change made in `/etc/` is wiped on every boot**. The project's symlinks (`/etc/init.d/S99popstatus`, `/etc/init.d/S99popstatus-temporizador`, and `/etc/dhcpcd.exit-hook`) live in `/etc/`, so they need `/oem/.debug` to survive a reboot. This applies whether you install both services or just one.
 
-The paxx12 Extended Firmware **has no other persistent user boot hook outside `/etc/`**: the `/userdata` partition persists, but nothing in it is run automatically at boot. That is why the symlinks in `/etc/` (and the `/oem/.debug` file that preserves them) are needed for the services to start on their own.
+Neither the stock firmware nor the paxx12 Extended Firmware **has another persistent user boot hook outside `/etc/`**: the `/userdata` partition persists, but nothing in it is run automatically at boot. That is why the symlinks in `/etc/` (and the `/oem/.debug` file that preserves them) are needed for the services to start on their own.
 
 The `/userdata/popstatus-reconexao/` folder is on a persistent partition and does **not** depend on `/oem/.debug`.
 
