@@ -1,138 +1,142 @@
-# PopStatus para Snapmaker U1
+# PopStatus for Snapmaker U1
 
-**Dois serviços independentes para o BIQU PopStatus, rodando dentro da Snapmaker U1:** um mantém o PopStatus conectado à impressora mesmo quando o IP da U1 muda, e o outro apaga os LEDs do PopStatus 30 minutos depois do fim da impressão.
+[Português (BR)](README.pt-BR.md)
 
-Os serviços rodam na Snapmaker U1 com o Extended Firmware [paxx12](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware). Eles não alteram o Klipper, o Moonraker nem a configuração da impressora.
+**Two independent services for the BIQU PopStatus, running inside the Snapmaker U1:** one keeps the PopStatus connected to the printer even when the U1's IP address changes, and the other turns off the PopStatus LEDs 30 minutes after a print finishes.
 
-Você pode instalar **os dois serviços juntos** ou **apenas um deles**.
+The services run on the Snapmaker U1 with the [paxx12](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) Extended Firmware. They do not modify Klipper, Moonraker, or the printer configuration.
 
-## Os dois serviços
+You can install **both services together** or **just one of them**.
 
-### Serviço 1 — Reconexão automática (`S99popstatus`)
+> Script file names, log messages, and error messages are in Portuguese (for example, `Vínculo atual confirmado` means "current link confirmed"). They are kept as they are on the printer.
 
-**Foco:** manter o BIQU PopStatus conectado à Snapmaker U1 mesmo quando o IP da U1 muda no DHCP.
+## The two services
 
-O PopStatus guarda o IP da impressora à qual está vinculado. Se o roteador não permite reservar IP e a U1 recebe um IP novo, ou se o vínculo do PopStatus cai, o acessório fica desconectado da impressora. Este serviço descobre o IP atual da U1 e reenvia o vínculo ao PopStatus sozinho.
+### Service 1 — Automatic reconnection (`S99popstatus`)
 
-- **Arquivos:** `S99popstatus`, `monitorar.sh`, `checar.sh`, `reconectar.py`, `resolver.py`.
-- **Como funciona:**
-  - A cada **60 s** (ou **180 s** se a última checagem falhou, por exemplo com o PopStatus desligado), o `monitorar.sh` chama o `checar.sh --apply`.
-  - O `resolver.py` envia uma consulta mDNS para `PopStatus.local` (multicast `224.0.0.251:5353`) e usa o IP de quem responder.
-  - O `reconectar.py` abre o WebSocket `ws://<ip-do-popstatus>/ws`, confirma que o dispositivo é mesmo um PopStatus e lê o vínculo da impressora (`host`, `port`, `state`).
-  - Ele descobre o IP local da U1 pela rota de rede até o PopStatus e só aceita endereços de rede local (`10/8`, `172.16/12`, `192.168/16`).
-  - Se o vínculo já aponta para o IP atual e está conectado, ou se o PopStatus já está tentando conectar, nada é alterado.
-  - Se precisar corrigir, ele confere antes se o Moonraker da U1 está pronto (`/server/info`) e então envia `{"printer": {"name": "lava", "host": "<ip da U1>", "port": 7125}}`. Depois aguarda o PopStatus confirmar a conexão.
-  - Por segurança, ele **não sobrescreve** um vínculo com outra impressora (nome diferente de `lava` ou porta diferente de `7125`).
-  - Cada checagem roda com limites de CPU, memória e tempo (`nice`, `ulimit`, `timeout` de 12 s), para não pesar na impressora.
-  - Mudanças de estado são registradas no log do sistema com a tag `popstatus-reconexao`.
+**Goal:** keep the BIQU PopStatus connected to the Snapmaker U1 even when the U1's IP address changes through DHCP.
 
-### Serviço 2 — Temporizador dos LEDs (`S99popstatus-temporizador`)
+The PopStatus stores the IP address of the printer it is linked to. If your router cannot reserve an IP address and the U1 gets a new one, or if the PopStatus link drops, the accessory loses its connection to the printer. This service discovers the U1's current IP address and sends the link back to the PopStatus on its own.
 
-**Foco:** deixar os LEDs do PopStatus acesos durante a impressão e apagá-los automaticamente **30 minutos depois** de uma impressão concluída.
+- **Files:** `S99popstatus`, `monitorar.sh`, `checar.sh`, `reconectar.py`, `resolver.py`.
+- **How it works:**
+  - Every **60 s** (or **180 s** if the last check failed, for example because the PopStatus is off), `monitorar.sh` runs `checar.sh --apply`.
+  - `resolver.py` sends an mDNS query for `PopStatus.local` (multicast `224.0.0.251:5353`) and uses the IP address of whoever answers.
+  - `reconectar.py` opens the WebSocket `ws://<popstatus-ip>/ws`, confirms that the device really is a PopStatus, and reads the printer link (`host`, `port`, `state`).
+  - It finds the U1's local IP address from the network route to the PopStatus and only accepts local network addresses (`10/8`, `172.16/12`, `192.168/16`).
+  - If the link already points to the current IP and is connected, or if the PopStatus is already trying to connect, nothing is changed.
+  - If the link needs fixing, it first checks that the U1's Moonraker is ready (`/server/info`) and then sends `{"printer": {"name": "lava", "host": "<U1 IP>", "port": 7125}}`. It then waits for the PopStatus to confirm the connection.
+  - As a safety measure, it **does not overwrite** a link to a different printer (a name other than `lava` or a port other than `7125`).
+  - Each check runs with CPU, memory, and time limits (`nice`, `ulimit`, a 12 s `timeout`) so it does not load the printer.
+  - State changes are written to the system log with the tag `popstatus-reconexao`.
 
-- **Arquivos:** `S99popstatus-temporizador`, `temporizador.py`, `resolver.py`, `reconectar.py`.
-- O `temporizador.py` importa de `resolver.py` a busca do PopStatus por mDNS e de `reconectar.py` **apenas a função `route_address`**, usada para confirmar que o PopStatus está numa rota de rede local. Ele não altera o vínculo da impressora.
-- **Como funciona:**
-  - Consulta o Moonraker local (`http://127.0.0.1:7125`) a cada **10 s** (`print_stats`, `webhooks` e o último trabalho do histórico).
-  - **Liga** os LEDs quando o estado é `printing`, `paused` ou `error`.
-  - **Apaga** os LEDs quando o último trabalho do histórico terminou como `completed` há **30 minutos** ou mais.
-  - Nos demais casos (impressão cancelada, Klipper fora de `ready`, sem histórico) ele não mexe nos LEDs.
-  - Envia o comando dos LEDs pelo WebSocket `ws://<ip-do-popstatus>/ws`.
-  - Os eventos são registrados em `/run/popstatus-temporizador.log` (esse arquivo é apagado a cada reboot).
+### Service 2 — LED timer (`S99popstatus-temporizador`)
 
-### Inicialização no boot (comum aos dois)
+**Goal:** keep the PopStatus LEDs on while printing and turn them off automatically **30 minutes after** a print completes.
 
-Cada serviço tem seu próprio script em `/etc/init.d/`, então cada um inicia no boot de forma independente.
+- **Files:** `S99popstatus-temporizador`, `temporizador.py`, `resolver.py`, `reconectar.py`.
+- `temporizador.py` imports the mDNS lookup of the PopStatus from `resolver.py` and, from `reconectar.py`, **only the `route_address` function**, which it uses to confirm that the PopStatus is on a local network route. It does not change the printer link.
+- **How it works:**
+  - It queries the local Moonraker (`http://127.0.0.1:7125`) every **10 s** (`print_stats`, `webhooks`, and the latest job in the history).
+  - It **turns the LEDs on** when the state is `printing`, `paused`, or `error`.
+  - It **turns the LEDs off** when the latest job in the history finished as `completed` **30 minutes** ago or more.
+  - In other cases (canceled print, Klipper not `ready`, no history) it leaves the LEDs alone.
+  - It sends the LED command through the WebSocket `ws://<popstatus-ip>/ws`.
+  - Events are logged to `/run/popstatus-temporizador.log` (this file is cleared on every reboot).
 
-Além disso, há um gancho opcional de rede:
+### Startup at boot (shared)
 
-- O `/etc/dhcpcd.exit-hook` é chamado pelo `dhcpcd` quando a interface de rede muda de estado. Quando `wlan0` recebe IPv4 (`BOUND`, `REBOOT`, `RENEW`, `REBIND`), ele chama o `iniciar-na-rede.sh` em segundo plano.
-- O `iniciar-na-rede.sh` inicia `S99popstatus` e `S99popstatus-temporizador` com `start-stop-daemon`. Se um dos dois não estiver instalado, ele apenas registra a falha desse serviço no log e segue com o outro.
-- Um lock (`flock`) evita iniciar os serviços duas vezes ao mesmo tempo.
+Each service has its own script in `/etc/init.d/`, so each one starts at boot independently.
 
-## Arquivos
+There is also an optional network hook:
 
-A estrutura do repositório espelha a pasta `/userdata/popstatus-reconexao/` da impressora.
+- `/etc/dhcpcd.exit-hook` is called by `dhcpcd` when a network interface changes state. When `wlan0` gets an IPv4 address (`BOUND`, `REBOOT`, `RENEW`, `REBIND`), it runs `iniciar-na-rede.sh` in the background.
+- `iniciar-na-rede.sh` starts `S99popstatus` and `S99popstatus-temporizador` with `start-stop-daemon`. If one of them is not installed, it only logs that service's failure and continues with the other.
+- A lock (`flock`) prevents the services from being started twice at the same time.
 
-| Arquivo | Serviço 1 (reconexão) | Serviço 2 (temporizador) | Função |
+## Files
+
+The repository layout mirrors the printer's `/userdata/popstatus-reconexao/` folder.
+
+| File | Service 1 (reconnection) | Service 2 (LED timer) | Purpose |
 |---|:---:|:---:|---|
-| `S99popstatus` | ✔ | | Script init da reconexão (link em `/etc/init.d/`) |
-| `monitorar.sh` | ✔ | | Laço da reconexão (60 s / 180 s) |
-| `checar.sh` | ✔ | | Executa uma checagem com limites de recursos |
-| `reconectar.py` | ✔ | ✔ | Checagem/correção do vínculo; o temporizador usa só `route_address` |
-| `resolver.py` | ✔ | ✔ | Resolve `PopStatus.local` por mDNS |
-| `S99popstatus-temporizador` | | ✔ | Script init do temporizador (link em `/etc/init.d/`) |
-| `temporizador.py` | | ✔ | Liga/desliga os LEDs conforme o estado da impressão |
-| `dhcpcd.exit-hook` | opcional | opcional | Gancho do dhcpcd (link em `/etc/dhcpcd.exit-hook`) |
-| `iniciar-na-rede.sh` | opcional | opcional | Inicia os serviços instalados quando o Wi-Fi pega IP |
+| `S99popstatus` | ✔ | | Init script for reconnection (symlink in `/etc/init.d/`) |
+| `monitorar.sh` | ✔ | | Reconnection loop (60 s / 180 s) |
+| `checar.sh` | ✔ | | Runs one check with resource limits |
+| `reconectar.py` | ✔ | ✔ | Checks/fixes the link; the timer only uses `route_address` |
+| `resolver.py` | ✔ | ✔ | Resolves `PopStatus.local` over mDNS |
+| `S99popstatus-temporizador` | | ✔ | Init script for the timer (symlink in `/etc/init.d/`) |
+| `temporizador.py` | | ✔ | Turns the LEDs on/off based on the print state |
+| `dhcpcd.exit-hook` | optional | optional | dhcpcd hook (symlink at `/etc/dhcpcd.exit-hook`) |
+| `iniciar-na-rede.sh` | optional | optional | Starts the installed services when Wi-Fi gets an IP |
 
-Copiar arquivos a mais não causa problema: cada serviço só usa os seus.
+Copying extra files does no harm: each service only uses its own.
 
-## Pré-requisitos
+## Requirements
 
-- **Snapmaker U1** com o **Extended Firmware paxx12** e **acesso SSH** como `root` habilitado.
-- **BIQU PopStatus** ligado e na **mesma rede local** (mesmo Wi-Fi/LAN) da U1, já configurado para a impressora e respondendo por `PopStatus.local`.
-- Para o Serviço 1: PopStatus vinculado à impressora com o nome padrão `lava` e porta `7125` (veja [Personalização](#personalização)).
-- Um computador para copiar os arquivos por `scp`/`ssh`.
+- **Snapmaker U1** with the **paxx12 Extended Firmware** and **SSH access** as `root` enabled.
+- **BIQU PopStatus** powered on and on the **same local network** (same Wi-Fi/LAN) as the U1, already set up for the printer and answering as `PopStatus.local`.
+- For Service 1: the PopStatus linked to the printer with the default name `lava` and port `7125` (see [Customization](#customization)).
+- A computer to copy the files with `scp`/`ssh`.
 
-## Instalação
+## Installation
 
-> ⚠️ Leia antes a seção [Consequências e limitações](#️-consequências-e-limitações): para os serviços iniciarem sozinhos depois de reiniciar, é preciso criar `/oem/.debug`, que muda a aparência da tela da U1.
+> ⚠️ Read [Trade-offs & Limitations](#️-trade-offs--limitations) first: for the services to start on their own after a reboot, you need to create `/oem/.debug`, which changes how the U1 touchscreen looks.
 
-Escolha o que vai instalar:
+Choose what to install:
 
-| Opção | O que você ganha |
+| Option | What you get |
 |---|---|
-| **A — Os dois serviços** | Reconexão automática + desligamento dos LEDs após 30 min |
-| **B — Só o Serviço 1** | Só a reconexão automática |
-| **C — Só o Serviço 2** | Só o temporizador dos LEDs |
+| **A — Both services** | Automatic reconnection + LEDs off 30 min after printing |
+| **B — Service 1 only** | Automatic reconnection only |
+| **C — Service 2 only** | LED timer only |
 
-Os passos 1 e 2 são feitos **no seu computador**, dentro da pasta do repositório clonado (`git clone https://github.com/caiotmoraes/snapmaker-u1-popstatus.git`). Os passos 3 em diante são feitos **dentro da impressora**, depois de entrar por SSH. Troque `<IP-da-U1>` pelo IP atual da impressora.
+Steps 1 and 2 are run **on your computer**, inside the cloned repository folder (`git clone https://github.com/caiotmoraes/snapmaker-u1-popstatus.git`). Step 3 onward are run **on the printer**, after logging in over SSH. Replace `<U1-IP>` with the printer's current IP address.
 
-### Passo 1 — Criar a pasta na impressora (no computador)
+### Step 1 — Create the folder on the printer (on your computer)
 
 ```bash
-ssh root@<IP-da-U1> 'mkdir -p /userdata/popstatus-reconexao'
+ssh root@<U1-IP> 'mkdir -p /userdata/popstatus-reconexao'
 ```
 
-### Passo 2 — Copiar os arquivos (no computador)
+### Step 2 — Copy the files (on your computer)
 
-Use o comando da opção escolhida.
+Use the command for the option you chose.
 
-**Opção A — os dois serviços:**
+**Option A — both services:**
 
 ```bash
 scp reconectar.py resolver.py temporizador.py monitorar.sh checar.sh \
     S99popstatus S99popstatus-temporizador \
     iniciar-na-rede.sh dhcpcd.exit-hook \
-    root@<IP-da-U1>:/userdata/popstatus-reconexao/
+    root@<U1-IP>:/userdata/popstatus-reconexao/
 ```
 
-**Opção B — só o Serviço 1 (reconexão):**
+**Option B — Service 1 only (reconnection):**
 
 ```bash
 scp reconectar.py resolver.py monitorar.sh checar.sh S99popstatus \
     iniciar-na-rede.sh dhcpcd.exit-hook \
-    root@<IP-da-U1>:/userdata/popstatus-reconexao/
+    root@<U1-IP>:/userdata/popstatus-reconexao/
 ```
 
-**Opção C — só o Serviço 2 (temporizador dos LEDs):**
+**Option C — Service 2 only (LED timer):**
 
 ```bash
 scp temporizador.py resolver.py reconectar.py S99popstatus-temporizador \
     iniciar-na-rede.sh dhcpcd.exit-hook \
-    root@<IP-da-U1>:/userdata/popstatus-reconexao/
+    root@<U1-IP>:/userdata/popstatus-reconexao/
 ```
 
-`iniciar-na-rede.sh` e `dhcpcd.exit-hook` são opcionais em todas as opções (veja o passo 5). Se não quiser usá-los, pode tirá-los do comando `scp`.
+`iniciar-na-rede.sh` and `dhcpcd.exit-hook` are optional in every option (see step 5). If you don't want them, you can leave them out of the `scp` command.
 
-### Passo 3 — Entrar na impressora e dar permissão de execução
+### Step 3 — Log in to the printer and make the scripts executable
 
 ```bash
-ssh root@<IP-da-U1>
+ssh root@<U1-IP>
 ```
 
-Já dentro da impressora:
+Once on the printer:
 
 ```sh
 cd /userdata/popstatus-reconexao
@@ -140,101 +144,101 @@ chmod +x S99popstatus* 2>/dev/null
 ls -la
 ```
 
-- Os scripts `S99popstatus` e `S99popstatus-temporizador` precisam ser executáveis, porque são chamados diretamente (o `S99popstatus*` cobre os dois, ou só o que você copiou). Os demais arquivos são chamados por `sh` ou `python3` e não precisam de permissão de execução.
-- As mensagens `2>/dev/null` só escondem avisos de arquivos que você não copiou (por exemplo, `S99popstatus` na opção C).
+- `S99popstatus` and `S99popstatus-temporizador` must be executable because they are called directly (`S99popstatus*` covers both, or just the one you copied). The other files are run through `sh` or `python3` and do not need execute permission.
+- `2>/dev/null` only hides warnings about files you did not copy (for example, `S99popstatus` in option C).
 
-### Passo 4 — (Opcional, recomendado) Testar sem alterar nada
+### Step 4 — (Optional, recommended) Test without changing anything
 
-Só para o Serviço 1:
+Service 1 only:
 
 ```sh
 sh /userdata/popstatus-reconexao/checar.sh
 ```
 
-Sem `--apply`, a checagem não altera o PopStatus. A saída esperada é algo como `Vínculo atual confirmado`, `PopStatus já está tentando conectar` ou `Vínculo precisa ser atualizado`.
+Without `--apply`, the check does not change the PopStatus. The expected output is something like `Vínculo atual confirmado` (current link confirmed), `PopStatus já está tentando conectar` (PopStatus is already trying to connect), or `Vínculo precisa ser atualizado` (link needs to be updated).
 
-### Passo 5 — Criar os links em `/etc/`
+### Step 5 — Create the symlinks in `/etc/`
 
-Crie **somente** os links da opção escolhida.
+Create **only** the symlinks for the option you chose.
 
-**Opção A — os dois serviços:**
+**Option A — both services:**
 
 ```sh
 ln -sf /userdata/popstatus-reconexao/S99popstatus /etc/init.d/S99popstatus
 ln -sf /userdata/popstatus-reconexao/S99popstatus-temporizador /etc/init.d/S99popstatus-temporizador
 ```
 
-**Opção B — só o Serviço 1:**
+**Option B — Service 1 only:**
 
 ```sh
 ln -sf /userdata/popstatus-reconexao/S99popstatus /etc/init.d/S99popstatus
 ```
 
-**Opção C — só o Serviço 2:**
+**Option C — Service 2 only:**
 
 ```sh
 ln -sf /userdata/popstatus-reconexao/S99popstatus-temporizador /etc/init.d/S99popstatus-temporizador
 ```
 
-**Gancho de rede (opcional, qualquer opção):**
+**Network hook (optional, any option):**
 
 ```sh
 ls -la /etc/dhcpcd.exit-hook
 ln -sf /userdata/popstatus-reconexao/dhcpcd.exit-hook /etc/dhcpcd.exit-hook
 ```
 
-- O gancho faz os serviços instalados serem iniciados (ou iniciados de novo) sempre que o Wi-Fi recebe IP. Ele é o mesmo para um ou dois serviços.
-- Se o primeiro comando mostrar um `/etc/dhcpcd.exit-hook` que não seja deste projeto, faça backup antes de substituí-lo.
+- The hook starts (or restarts) the installed services whenever Wi-Fi gets an IP address. It is the same whether you install one service or both.
+- If the first command shows an `/etc/dhcpcd.exit-hook` that does not belong to this project, back it up before replacing it.
 
-### Passo 6 — Criar `/oem/.debug` para os links sobreviverem ao reboot
+### Step 6 — Create `/oem/.debug` so the symlinks survive a reboot
 
 ```sh
 touch /oem/.debug
 sync
 ```
 
-Sem esse arquivo, os links criados no passo 5 são apagados no próximo boot. Veja [Consequências e limitações](#️-consequências-e-limitações).
+Without this file, the symlinks created in step 5 are deleted on the next boot. See [Trade-offs & Limitations](#️-trade-offs--limitations).
 
-### Passo 7 — Iniciar os serviços
+### Step 7 — Start the services
 
-**Opção A — os dois serviços:**
+**Option A — both services:**
 
 ```sh
 /etc/init.d/S99popstatus start
 /etc/init.d/S99popstatus-temporizador start
 ```
 
-**Opção B — só o Serviço 1:**
+**Option B — Service 1 only:**
 
 ```sh
 /etc/init.d/S99popstatus start
 ```
 
-**Opção C — só o Serviço 2:**
+**Option C — Service 2 only:**
 
 ```sh
 /etc/init.d/S99popstatus-temporizador start
 ```
 
-Ou simplesmente reinicie a impressora (`reboot`); os serviços instalados sobem sozinhos.
+Or simply reboot the printer (`reboot`); the installed services will start on their own.
 
-### Passo 8 — Conferir se estão rodando
+### Step 8 — Check that they are running
 
 ```sh
 ps | grep popstatus | grep -v grep
 logread | grep popstatus
-cat /run/popstatus-temporizador.log    # só para o Serviço 2
+cat /run/popstatus-temporizador.log    # Service 2 only
 ls -la /oem/.debug /etc/init.d/S99popstatus* /etc/dhcpcd.exit-hook
 ```
 
-O que esperar no `ps`:
+What to expect from `ps`:
 
-- Serviço 1 rodando: uma linha com `/bin/sh /userdata/popstatus-reconexao/monitorar.sh`.
-- Serviço 2 rodando: uma linha com `/usr/bin/python3 /userdata/popstatus-reconexao/temporizador.py`.
+- Service 1 running: a line with `/bin/sh /userdata/popstatus-reconexao/monitorar.sh`.
+- Service 2 running: a line with `/usr/bin/python3 /userdata/popstatus-reconexao/temporizador.py`.
 
-Depois, **reinicie a impressora** e repita este passo, para garantir que os serviços voltam sozinhos.
+Then **reboot the printer** and repeat this step to make sure the services come back on their own.
 
-### Resumo dos comandos dentro da impressora (opção A)
+### Command summary for the printer (option A)
 
 ```sh
 cd /userdata/popstatus-reconexao
@@ -249,25 +253,25 @@ sync
 ps | grep popstatus | grep -v grep
 ```
 
-## Desinstalação
+## Uninstall
 
-Na impressora, por SSH. Pare e remova apenas o que você instalou.
+On the printer, over SSH. Stop and remove only what you installed.
 
-**Serviço 1 (reconexão):**
+**Service 1 (reconnection):**
 
 ```sh
 /etc/init.d/S99popstatus stop
 rm -f /etc/init.d/S99popstatus
 ```
 
-**Serviço 2 (temporizador):**
+**Service 2 (LED timer):**
 
 ```sh
 /etc/init.d/S99popstatus-temporizador stop
 rm -f /etc/init.d/S99popstatus-temporizador
 ```
 
-**Se for remover os dois (remoção completa):**
+**To remove both (complete removal):**
 
 ```sh
 rm -f /etc/dhcpcd.exit-hook
@@ -277,18 +281,18 @@ sync
 reboot
 ```
 
-- Se você remover só um serviço e mantiver o outro, **não** apague `/userdata/popstatus-reconexao/` nem `/oem/.debug`: o serviço que ficou depende deles. Os dois serviços compartilham `resolver.py` e `reconectar.py`.
-- Remover `/oem/.debug` faz o firmware limpar o overlay de `/etc/` no próximo boot.
-- Se você usa `/oem/.debug` por outro motivo, **não** o remova.
-- Depois do reboot sem `/oem/.debug`, o IP volta a aparecer na cor normal na tela da U1.
+- If you remove only one service and keep the other, do **not** delete `/userdata/popstatus-reconexao/` or `/oem/.debug`: the remaining service depends on them. Both services share `resolver.py` and `reconectar.py`.
+- Removing `/oem/.debug` makes the firmware clear the `/etc/` overlay on the next boot.
+- If you use `/oem/.debug` for another reason, do **not** remove it.
+- After rebooting without `/oem/.debug`, the IP address goes back to its normal color on the U1 screen.
 
-## ⚠️ Consequências e limitações
+## ⚠️ Trade-offs & Limitations
 
-### Por que `/oem/.debug` é necessário
+### Why `/oem/.debug` is required
 
-No firmware paxx12 (base Buildroot), a raiz do sistema usa overlayfs: a imagem original é somente leitura e as alterações (como arquivos novos em `/etc/`) ficam na camada superior `/oem/overlay/upper`.
+On the paxx12 firmware (Buildroot-based), the system root uses overlayfs: the original image is read-only, and changes (such as new files in `/etc/`) are stored in the upper layer `/oem/overlay/upper`.
 
-No boot, o script `/etc/init.d/S01aoverlayfs` faz isto:
+At boot, the `/etc/init.d/S01aoverlayfs` script does this:
 
 ```sh
 # clear the overlayfs
@@ -298,66 +302,66 @@ if [ ! -f /oem/.debug ]; then
 fi
 ```
 
-Ou seja, **se `/oem/.debug` não existir, toda alteração feita em `/etc/` é apagada a cada boot**. Os links do projeto (`/etc/init.d/S99popstatus`, `/etc/init.d/S99popstatus-temporizador` e `/etc/dhcpcd.exit-hook`) ficam em `/etc/`, então precisam de `/oem/.debug` para sobreviver ao reboot. Isso vale tanto para quem instala os dois serviços quanto para quem instala só um.
+In other words, **if `/oem/.debug` does not exist, every change made in `/etc/` is wiped on every boot**. The project's symlinks (`/etc/init.d/S99popstatus`, `/etc/init.d/S99popstatus-temporizador`, and `/etc/dhcpcd.exit-hook`) live in `/etc/`, so they need `/oem/.debug` to survive a reboot. This applies whether you install both services or just one.
 
-O firmware **não oferece outro gancho persistente de inicialização para o usuário fora de `/etc/`**: a partição `/userdata` persiste, mas nada nela é executado automaticamente no boot. Por isso os links em `/etc/` (e o `/oem/.debug`, que os preserva) são necessários para os serviços iniciarem sozinhos.
+The paxx12 Extended Firmware **has no other persistent user boot hook outside `/etc/`**: the `/userdata` partition persists, but nothing in it is run automatically at boot. That is why the symlinks in `/etc/` (and the `/oem/.debug` file that preserves them) are needed for the services to start on their own.
 
-A pasta `/userdata/popstatus-reconexao/` fica numa partição persistente e **não** depende de `/oem/.debug`.
+The `/userdata/popstatus-reconexao/` folder is on a persistent partition and does **not** depend on `/oem/.debug`.
 
-### Efeito colateral na tela da U1
+### Visual side effect on the U1 touchscreen
 
-`/oem/.debug` também **liga o modo debug da interface da Snapmaker**. Na prática, o **endereço IP aparece em amarelo no canto inferior esquerdo da tela** e surgem **comandos/botões extras durante a impressão**.
+`/oem/.debug` also **enables the debug mode of the Snapmaker interface**. In practice, the **IP address is shown in yellow in the bottom-left corner of the screen**, and **extra debug commands/buttons appear while printing**.
 
-É um efeito **puramente visual**: não altera a impressão, o Klipper nem o Moonraker.
+This is **purely cosmetic**: it does not affect prints, Klipper, or Moonraker.
 
-### O que acontece se apagar `/oem/.debug`
+### What happens if `/oem/.debug` is removed
 
-- `/userdata/popstatus-reconexao/` **continua intacto**.
-- No **próximo reboot**, o overlay é limpo e os links em `/etc/init.d/` e o `/etc/dhcpcd.exit-hook` **somem**.
-- Os serviços **deixam de iniciar automaticamente**. Até a impressora reiniciar, os processos que já estavam rodando continuam.
-- Para voltar a usar, é preciso recriar `/oem/.debug` e os links do passo 5 e reiniciar.
+- `/userdata/popstatus-reconexao/` **stays intact**.
+- On the **next reboot**, the overlay is cleared and the symlinks `/etc/init.d/S99popstatus*` and `/etc/dhcpcd.exit-hook` **disappear**.
+- The services **stop starting automatically**. Until the printer reboots, processes that were already running keep running.
+- To use them again, recreate `/oem/.debug` and the symlinks from step 5, then reboot.
 
-`/oem/.debug` também preserva **outras** alterações feitas em `/etc/` (por exemplo, chaves SSH ou outras personalizações). Se você apagá-lo, essas alterações também serão perdidas no próximo boot.
+`/oem/.debug` also preserves **other** changes made in `/etc/` (for example, SSH keys or other customizations). If you delete it, those changes will also be lost on the next boot.
 
-### Por que roda na própria U1 (e não na nuvem ou pela Tailscale)
+### Why it runs on the U1 itself (not in the cloud or over Tailscale)
 
-- O PopStatus é um **ESP32 com firmware fechado** e **não roda Tailscale**.
-- A descoberta usa **mDNS** (`PopStatus.local`), que só funciona dentro da mesma rede local, e o controle usa o **WebSocket** do próprio PopStatus na LAN.
-- Por isso os serviços precisam rodar em um aparelho **na mesma rede local** do PopStatus. A própria U1 é o lugar natural: fica ligada junto com o acessório e conhece o próprio IP local.
-- **Não dá para mover para um servidor na nuvem/VPS**, nem acessar o PopStatus pela Tailscale diretamente.
-- Só faria sentido tirar os serviços da U1 se houvesse **outro dispositivo sempre ligado na mesma rede local** (por exemplo, um servidor ou Raspberry Pi em casa). Nesse caso seria preciso ajustar o endereço do Moonraker em `temporizador.py` e a forma como o `reconectar.py` obtém o IP da impressora.
-- Se o seu roteador **permite reservar IP fixo** para a U1, o Serviço 1 (reconexão) deixa de ser necessário na maioria dos casos. O Serviço 2 (temporizador dos LEDs) continuaria precisando de algum lugar para rodar.
+- The PopStatus is a **closed-firmware ESP32** and **does not run Tailscale**.
+- Discovery uses **mDNS** (`PopStatus.local`), which only works within the same local network, and control uses the PopStatus's own **WebSocket** on the LAN.
+- So the services must run on a device **on the same local network** as the PopStatus. The U1 itself is the natural place: it is on whenever the accessory is, and it knows its own local IP address.
+- **They cannot be moved to a cloud server/VPS**, and the PopStatus cannot be reached over Tailscale directly.
+- Moving the services off the U1 would only make sense if there were **another device that is always on and on the same local network** (for example, a home server or Raspberry Pi). In that case, you would need to change the Moonraker address in `temporizador.py` and the way `reconectar.py` gets the printer's IP address.
+- If your router **can reserve a static IP** for the U1, Service 1 (reconnection) is no longer needed in most cases. Service 2 (LED timer) would still need somewhere to run.
 
-### Outras limitações
+### Other limitations
 
-- O PopStatus precisa estar ligado e na mesma rede para ser encontrado; se estiver desligado, o Serviço 1 apenas tenta de novo a cada 180 s.
-- Redes que bloqueiam multicast/mDNS entre clientes (isolamento de clientes no Wi-Fi) impedem a descoberta. Nesse caso, o `reconectar.py` aceita `--accessory-ip <IP>` para uma checagem manual.
-- O gancho `dhcpcd.exit-hook` observa o Wi-Fi (`wlan0`).
+- The PopStatus must be on and on the same network to be found; if it is off, Service 1 simply retries every 180 s.
+- Networks that block multicast/mDNS between clients (Wi-Fi client isolation) prevent discovery. In that case, `reconectar.py` accepts `--accessory-ip <IP>` for a manual check.
+- The `dhcpcd.exit-hook` hook watches Wi-Fi (`wlan0`).
 
-## Personalização
+## Customization
 
-- **Tempo para apagar os LEDs:** `DELAY_SECONDS = 30 * 60` em `temporizador.py`.
-- **Intervalo de consulta dos LEDs:** `POLL_SECONDS = 10` em `temporizador.py`.
-- **Intervalos da reconexão:** `interval=60` e `interval=180` em `monitorar.sh`.
-- **Nome da impressora:** `PRINTER_NAME = "lava"` em `reconectar.py` é o hostname padrão da U1. Se você renomeou a impressora, ou se o PopStatus mostra outro nome para ela, ajuste essa constante; caso contrário o Serviço 1 recusa alterar o vínculo ("PopStatus contém um vínculo diferente do esperado").
+- **Delay before turning the LEDs off:** `DELAY_SECONDS = 30 * 60` in `temporizador.py`.
+- **LED polling interval:** `POLL_SECONDS = 10` in `temporizador.py`.
+- **Reconnection intervals:** `interval=60` and `interval=180` in `monitorar.sh`.
+- **Printer name:** `PRINTER_NAME = "lava"` in `reconectar.py` is the U1's default hostname. If you renamed the printer, or if the PopStatus shows a different name for it, change this constant; otherwise Service 1 refuses to change the link ("PopStatus contém um vínculo diferente do esperado", meaning "PopStatus has a link different from the expected one").
 
-Depois de editar, reinicie o serviço correspondente:
+After editing, restart the corresponding service:
 
 ```sh
 /etc/init.d/S99popstatus stop; /etc/init.d/S99popstatus start
 /etc/init.d/S99popstatus-temporizador stop; /etc/init.d/S99popstatus-temporizador start
 ```
 
-## Solução de problemas
+## Troubleshooting
 
-| Sintoma | O que verificar |
+| Symptom | What to check |
 |---|---|
-| `PopStatus não respondeu por mDNS` | O PopStatus está ligado e na mesma rede? Para o Serviço 1, tente `sh /userdata/popstatus-reconexao/checar.sh --accessory-ip <IP-do-PopStatus>`. |
-| `PopStatus contém um vínculo diferente do esperado` | O nome/porta gravados no PopStatus não batem com `PRINTER_NAME`/`PRINTER_PORT`. Veja [Personalização](#personalização). |
-| `Moonraker ainda não está pronto no IP local da U1` | O Moonraker/Klipper ainda está iniciando; a próxima checagem tenta de novo. |
-| `iniciar-na-rede.sh` registra falha de um serviço | Normal se você instalou só o outro serviço. |
-| Serviços não sobem depois de reiniciar | Confira se `/oem/.debug` existe e se os links em `/etc/` continuam lá: `ls -la /oem/.debug /etc/init.d/S99popstatus* /etc/dhcpcd.exit-hook`. Confira também se os `S99popstatus*` estão executáveis. |
-| IP amarelo na tela | Esperado: é o modo debug ligado por `/oem/.debug`. Veja [Consequências e limitações](#️-consequências-e-limitações). |
+| `PopStatus não respondeu por mDNS` (PopStatus did not answer over mDNS) | Is the PopStatus on and on the same network? For Service 1, try `sh /userdata/popstatus-reconexao/checar.sh --accessory-ip <PopStatus-IP>`. |
+| `PopStatus contém um vínculo diferente do esperado` (PopStatus has a link different from the expected one) | The name/port stored on the PopStatus do not match `PRINTER_NAME`/`PRINTER_PORT`. See [Customization](#customization). |
+| `Moonraker ainda não está pronto no IP local da U1` (Moonraker is not ready yet on the U1's local IP) | Moonraker/Klipper is still starting; the next check tries again. |
+| `iniciar-na-rede.sh` logs a failure for one service | Normal if you installed only the other service. |
+| Services do not start after a reboot | Check that `/oem/.debug` exists and that the symlinks in `/etc/` are still there: `ls -la /oem/.debug /etc/init.d/S99popstatus* /etc/dhcpcd.exit-hook`. Also check that the `S99popstatus*` scripts are executable. |
+| Yellow IP on the screen | Expected: this is debug mode enabled by `/oem/.debug`. See [Trade-offs & Limitations](#️-trade-offs--limitations). |
 
 Logs:
 
@@ -366,8 +370,8 @@ logread | grep -E 'popstatus-reconexao|popstatus-inicializacao'
 cat /run/popstatus-temporizador.log
 ```
 
-## Licença
+## License
 
-Distribuído sob a licença [MIT](LICENSE).
+Released under the [MIT](LICENSE) license.
 
-Projeto independente, sem vínculo com a Snapmaker ou a BIQU.
+Independent project, not affiliated with Snapmaker or BIQU.
